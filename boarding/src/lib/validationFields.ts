@@ -30,7 +30,7 @@ const BUSINESS_FIELDS: Record<string, string> = {
   'business.taxIdCountry': 'taxIdCountry',
   'business.isForeignOwned': 'isForeignOwned',
   'business.operatingSeasons': 'seasonSpring',
-  'business.addressDetails': 'baddress',
+  'business.legalAddress': 'baddress',
   'business.merchantCatCode': 'mcc',
   'business.taxReference': 'taxReference',
   'business.description': 'bsummary',
