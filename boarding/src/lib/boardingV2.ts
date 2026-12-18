@@ -86,24 +86,26 @@ export class PayabliV2Error extends Error {
 // Businesses + paypoints
 // ---------------------------------------------------------------------------
 
-export type AddressType =
-  | 'legal'
+// The business's legal address, where the card processor registers it.
+export type LegalAddress = {
+  addressLine1: string
+  addressLine2?: string
+  cityLocality: string
+  stateProvince: string
+  postalCode: string
+  country: string
+}
+
+// A location (paypoint) can have up to five addresses of its own, at most one
+// of each type. The legal address belongs to the business instead.
+export type PaypointAddressType =
+  | 'physical'
   | 'billing'
+  | 'mailing'
   | 'shipping'
   | 'remittance'
-  | 'physical'
-  | 'mailing'
 
-export type BusinessAddress = {
-  type?: AddressType
-  location?: string
-  addressLine1?: string
-  addressLine2?: string
-  cityLocality?: string
-  stateProvince?: string
-  postalCode?: string
-  country?: string
-}
+export type PaypointAddress = LegalAddress & { type: PaypointAddressType }
 
 export type LegalStructure =
   | 'limited-liability-company'
@@ -139,7 +141,7 @@ export type CreateBusinessRequest = {
   description?: string
   merchantCatCode?: string
   annualRevenue?: number
-  addressDetails?: BusinessAddress[]
+  legalAddress?: LegalAddress
   processingMetrics?: ProcessingMetrics
   customData?: Record<string, unknown>
   phone?: string[]
@@ -156,6 +158,7 @@ export type CreateBusinessRequest = {
 export type CreatePaypointWithInlineBusinessRequest = {
   doingBusinessAs: string
   business: CreateBusinessRequest
+  addresses?: PaypointAddress[]
 }
 
 export type PaypointCreatedResponse = {
@@ -197,10 +200,10 @@ export function getBusinessUnmasked(businessReference: string) {
 }
 
 // Everything on a business except `taxReference` (immutable after creation;
-// a request that includes it is rejected) and `addressDetails` (updated
-// through the address endpoints below).
+// a request that includes it is rejected). Payabli merges `legalAddress` over
+// the stored legal address.
 export type UpdateBusinessRequest = Partial<
-  Omit<CreateBusinessRequest, 'taxReference' | 'addressDetails'>
+  Omit<CreateBusinessRequest, 'taxReference'>
 >
 
 export function updateBusiness(
@@ -213,35 +216,15 @@ export function updateBusiness(
   })
 }
 
-export type BusinessAddressRecord = BusinessAddress & {
-  businessAddressReference: string
-}
-
-export function listBusinessAddresses(businessReference: string) {
-  return v2Fetch<BusinessAddressRecord[]>(
-    `/businesses/${businessReference}/addresses`,
-  )
-}
-
-export function createBusinessAddress(
-  businessReference: string,
-  address: BusinessAddress,
+// Replaces all of the location's own addresses.
+export function replacePaypointAddresses(
+  paypointReference: string,
+  addresses: PaypointAddress[],
 ) {
-  return v2Fetch<unknown>(`/businesses/${businessReference}/addresses`, {
-    method: 'POST',
-    body: JSON.stringify(address),
+  return v2Fetch<unknown>(`/paypoints/${paypointReference}/addresses`, {
+    method: 'PUT',
+    body: JSON.stringify({ addresses }),
   })
-}
-
-export function updateBusinessAddress(
-  businessReference: string,
-  businessAddressReference: string,
-  address: BusinessAddress,
-) {
-  return v2Fetch<unknown>(
-    `/businesses/${businessReference}/addresses/${businessAddressReference}`,
-    { method: 'PATCH', body: JSON.stringify(address) },
-  )
 }
 
 export function updatePaypoint(

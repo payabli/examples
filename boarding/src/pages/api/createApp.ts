@@ -12,7 +12,6 @@ import {
 import { mapMissingFields } from '../../lib/validationFields'
 import {
   createApplication,
-  createBusinessAddress,
   createPaymentMethods,
   createPaypointWithBusiness,
   createPerson,
@@ -22,20 +21,20 @@ import {
   getBusinessUnmasked,
   getDocumentRequirements,
   getPersonUnmasked,
-  listBusinessAddresses,
   listBusinessPeople,
   unlinkPersonFromBusiness,
   updateApplication,
   updateBusiness,
-  updateBusinessAddress,
   updateBusinessPerson,
   updatePaymentMethod,
+  replacePaypointAddresses,
   updatePaypoint,
   updatePerson,
   validateApplication,
   withdrawApplication,
   PayabliV2Error,
-  type BusinessAddress,
+  type LegalAddress,
+  type PaypointAddress,
   type CreateBusinessRequest,
   type CreatePaymentMethodRequest,
   type CreatePersonRequest,
@@ -135,17 +134,20 @@ function operatingSeasons(formData: FormSchemaType): OperatingSeason[] {
   return seasons.filter(([, selected]) => selected).map(([season]) => season)
 }
 
-function buildAddresses(formData: FormSchemaType): BusinessAddress[] {
+function buildLegalAddress(formData: FormSchemaType): LegalAddress {
+  return {
+    addressLine1: formData.baddress,
+    addressLine2: formData.baddress1,
+    cityLocality: formData.bcity,
+    stateProvince: formData.bstate,
+    postalCode: formData.bzip,
+    country: formData.bcountry,
+  }
+}
+
+// The mailing address belongs to the location (paypoint), not the business.
+function buildPaypointAddresses(formData: FormSchemaType): PaypointAddress[] {
   return [
-    {
-      type: 'legal',
-      addressLine1: formData.baddress,
-      addressLine2: formData.baddress1,
-      cityLocality: formData.bcity,
-      stateProvince: formData.bstate,
-      postalCode: formData.bzip,
-      country: formData.bcountry,
-    },
     {
       type: 'mailing',
       addressLine1: formData.maddress,
@@ -174,7 +176,7 @@ function buildBusiness(formData: FormSchemaType): CreateBusinessRequest {
     taxIdCountry: formData.taxIdCountry.toUpperCase(),
     isForeignOwned: formData.isForeignOwned,
     operatingSeasons: operatingSeasons(formData),
-    addressDetails: buildAddresses(formData),
+    legalAddress: buildLegalAddress(formData),
     processingMetrics: {
       monthlyReceivablesVolume: formData.avgmonthly,
       averageReceivableSize: formData.ticketamt,
@@ -371,6 +373,7 @@ async function upsertBusiness(
     const paypoint = await createPaypointWithBusiness({
       doingBusinessAs: formData.doingBusinessAs,
       business,
+      addresses: buildPaypointAddresses(formData),
     })
     if (!paypoint.businessReference) {
       throw new Error('Paypoint creation did not return a business reference')
@@ -383,28 +386,18 @@ async function upsertBusiness(
     }
   }
 
-  // `taxReference` is immutable (and unchanged, per loadUsableDraft), and
-  // addresses have their own endpoints.
-  const { taxReference, addressDetails, ...updatable } = business
+  // `taxReference` is immutable (and unchanged, per loadUsableDraft).
+  const { taxReference, ...updatable } = business
   await updateBusiness(draft.businessReference, updatable)
   await updatePaypoint(draft.paypointReference, {
     doingBusinessAs: formData.doingBusinessAs,
     website: formData.website,
   })
 
-  const existing = await listBusinessAddresses(draft.businessReference)
-  for (const address of addressDetails ?? []) {
-    const match = existing.find((stored) => stored.type === address.type)
-    if (match) {
-      await updateBusinessAddress(
-        draft.businessReference,
-        match.businessAddressReference,
-        address,
-      )
-    } else {
-      await createBusinessAddress(draft.businessReference, address)
-    }
-  }
+  await replacePaypointAddresses(
+    draft.paypointReference,
+    buildPaypointAddresses(formData),
+  )
   return draft
 }
 
